@@ -43,6 +43,7 @@ import {
 import { FINISHED_AFTER_MS, type SessionEvent, SessionEvents } from "./contract.ts";
 import { firstLine } from "./first-line.ts";
 import { alertsPlugin } from "./plugin.ts";
+import { contributeTools } from "./tools.ts";
 
 /** How long after a run's end to look again: a queued message starts the next run at once, and the work goes on. */
 const SETTLE_MS = 1_500;
@@ -62,7 +63,8 @@ const ASKS_MAX = 50;
 /** What a tool call asks a person, as its arguments say it. */
 type Asked = { readonly text: string | undefined; readonly to: PersonId[] | undefined };
 
-export default defineFacet((host) => {
+export default defineFacet((host, own) => {
+	contributeTools(host, own);
 	contribute(host, alertsPlugin.id("watcher"), (self) => {
 		const { session } = self.registry(WorkerRuntime).value;
 		const harnesses = self.registry(SessionHarness);

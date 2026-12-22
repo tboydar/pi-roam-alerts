@@ -18,6 +18,7 @@ import {
 	union,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
+import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import { messages } from "./messages.ts";
 import { alertsPlugin } from "./plugin.ts";
 
@@ -115,6 +116,19 @@ export const SessionEvent = obj({
 });
 export type SessionEvent = Static<typeof SessionEvent>;
 
+/** What an agent sends of its own accord. */
+export const Message = obj({ title: opt(str({ min: 1, max: 80 })), text: str({ min: 1, max: 300 }) });
+export type Message = Static<typeof Message>;
+
+/** What came of a message: how each device's push service took it (`""`: well). */
+export const Delivery = obj({ devices: arr(obj({ name: str(), problem: str() })), note: str() });
+export type Delivery = Static<typeof Delivery>;
+
+export const ALERT_SWITCHES = ["send"] as const;
+
+/** The agents' tool, with its switch in Settings. */
+export const AlertToolsKind = alertsPlugin.thing("tools", toolSwitches(ALERT_SWITCHES, "Alert messages"));
+
 /** How a session's worker reports; which session comes from the worker's own identity. */
 export const SessionEvents = alertsPlugin.remote("events", {
 	version: 1,
@@ -122,7 +136,7 @@ export const SessionEvents = alertsPlugin.remote("events", {
 	hostAddress: () => Server(),
 	admission: obj({}),
 	state: {},
-	methods: { report: method(SessionEvent) },
+	methods: { report: method(SessionEvent), send: method(Message, Delivery) },
 });
 
 /** The one thing the server's private key is kept for in Pi's vault. It has no settings: people have their own. */

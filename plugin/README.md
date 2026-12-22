@@ -21,6 +21,10 @@ alerts. A session's newer alert replaces its older one.
 It needs https (or this machine itself). On an iPhone or iPad it needs Pi on the Home Screen. Pi must reach the
 browser's push service on the internet (Google for Chrome and Android, Microsoft for Edge, Mozilla, Apple).
 
+**An agent can send you one too**, with its own words, when you ask it to ("alert me when the build is green"). It comes to
+all your devices, also while you look at the chat. A session may send ten in ten minutes. Pi's Settings → **Alert
+messages** switches this off.
+
 ## How it works
 
 - `worker.ts`, in each session's worker, sees a run end (Durable's `onRunEnd`, called once, never again after a

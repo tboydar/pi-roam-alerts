@@ -17,6 +17,7 @@ import {
 	SessionId,
 	str,
 	until,
+	uuidv7,
 	Workspace,
 	withAbortSignal,
 } from "@earendil-works/pi-roam/v1";
@@ -24,13 +25,23 @@ import { OneThing, RequestOutcomeOf, SessionAccess } from "@earendil-works/pi-ro
 import { Secrets, valueUnavailable, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { TestEndpoints } from "./contract.server.ts";
-import { AlertsKind, type Choices, PushResult, SECTION, SessionEvent, Watching } from "./contract.ts";
+import {
+	AlertsKind,
+	type Choices,
+	Delivery,
+	Message,
+	PushResult,
+	SECTION,
+	SessionEvent,
+	Watching,
+} from "./contract.ts";
+import { messages } from "./messages.ts";
 import { alertsPlugin } from "./plugin.ts";
 import { push } from "./push/post.ts";
 import { newVapidJwk, type VapidKey, vapidKey } from "./push/vapid.ts";
 import type { Payload } from "./service-worker.ts";
 import { AlertStore, choicesOf, type StoredDevice } from "./store.ts";
-import { alertFor, TEST_ALERT } from "./words.ts";
+import { alertFor, messageFor, TEST_ALERT } from "./words.ts";
 
 /** An event older than this is no news: a worker that was cut off for long reports late. */
 const NEWS_MS = 10 * 60 * 1000;
@@ -40,6 +51,10 @@ const READ_MS = 10_000;
 
 const PAGE = 200;
 
+/** How many messages of its own a session's agents may send in `MESSAGES_MS`. */
+const MESSAGES_MAX = 10;
+const MESSAGES_MS = 10 * 60 * 1000;
+
 /** Sends alerts; the server's own code only. */
 export const Sender = alertsPlugin.local("sender", {
 	version: 1,
@@ -47,6 +62,7 @@ export const Sender = alertsPlugin.local("sender", {
 	members: {
 		publicKey: method(obj({}), str()),
 		event: method(obj({ session: SessionId, event: SessionEvent })),
+		message: method(obj({ session: SessionId, message: Message }), Delivery),
 		test: method(obj({ person: PersonId, device: str() }), PushResult),
 	},
 });
@@ -126,6 +142,22 @@ export function serveSender(host: FacetHost<PiRoamPrincipal>): void {
 			return kept;
 		};
 
+		/** Every device by its person. */
+		const everyone = async (ctx: Ctx<PiRoamPrincipal>) => {
+			const byPerson = new Map<PersonId, StoredDevice[]>();
+			let after: string | undefined;
+			do {
+				const page = await store.devices.all.page({}, PAGE, ctx, { after });
+				for (const device of page.items)
+					byPerson.set(device.person, [...(byPerson.get(device.person) ?? []), device]);
+				after = page.next;
+			} while (after !== undefined);
+			return byPerson;
+		};
+
+		/** When each session's agents last sent messages. */
+		const sent = new Map<SessionId, number[]>();
+
 		const isWatching = (person: PersonId, session: SessionId): boolean =>
 			watching.value.some(
 				({ params, principal }) =>
@@ -138,14 +170,7 @@ export function serveSender(host: FacetHost<PiRoamPrincipal>): void {
 				if (epochNow() - event.at > NEWS_MS) return null;
 				// Told before it is sent: a crash in between loses one alert, never repeats one.
 				if (!(await store.first({ key: `${session}/${event.event}` }, ctx))) return null;
-				const byPerson = new Map<PersonId, StoredDevice[]>();
-				let after: string | undefined;
-				do {
-					const page = await store.devices.all.page({}, PAGE, ctx, { after });
-					for (const device of page.items)
-						byPerson.set(device.person, [...(byPerson.get(device.person) ?? []), device]);
-					after = page.next;
-				} while (after !== undefined);
+				const byPerson = await everyone(ctx);
 				if (byPerson.size === 0) return null;
 				if (event.request !== undefined && !(await isOpen(event.request.id, ctx))) return null;
 				const name = await nameOf(session, ctx);
@@ -169,6 +194,45 @@ export function serveSender(host: FacetHost<PiRoamPrincipal>): void {
 					}),
 				);
 				return null;
+			},
+			message: async ({ session, message }, ctx) => {
+				const now = epochNow();
+				const lately = (sent.get(session) ?? []).filter((at) => now - at < MESSAGES_MS);
+				if (lately.length >= MESSAGES_MAX)
+					throw invalid("args", "alerts: too many messages from this session; try again in a few minutes", {
+						message: messages.message("tooManyMessages"),
+					});
+				sent.set(session, [...lately, now]);
+				const name = (await nameOf(session, ctx)) ?? "";
+				const devices: { name: string; problem: string }[] = [];
+				// Asked for, so it comes also to who looks at the session. Whoever may write here, as they may ask for one.
+				for (const [person, theirs] of await everyone(ctx)) {
+					if (!(await ticksOf(person, session, ctx)).includes("send")) continue;
+					const choices = choicesOf((await store.choices.of.page({ person }, 1, ctx)).items);
+					const payload = messageFor(message, uuidv7(), session, name, choices);
+					const live = await signedIn(person, theirs, ctx);
+					devices.push(
+						...(await Promise.all(
+							live.map(async (device) => {
+								const result = await send(device, payload, ctx);
+								const problem =
+									result.kind === "sent"
+										? ""
+										: result.kind === "gone"
+											? "no longer signed up, removed"
+											: result.why;
+								return { name: device.name, problem };
+							}),
+						)),
+					);
+				}
+				return {
+					devices,
+					note:
+						devices.length === 0
+							? "Nobody here has alerts on. A person turns them on in their own settings, under Alerts, in each browser."
+							: "Taken by the devices' push services where `problem` is empty; whether it was shown can't be seen from here.",
+				};
 			},
 			test: async ({ person, device }, ctx) => {
 				const own = (await store.devices.ofPerson.page({ person }, PAGE, ctx)).items;

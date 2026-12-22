@@ -56,5 +56,11 @@ export const messages = alertsPlugin.messages({
 		thingNote: "Everyone turns alerts on for their own devices, in their own settings.",
 		openMine: "Your alerts",
 		tickView: "View",
+		toolsTitle: "Alert messages",
+		toolsNote:
+			"Agents can send you an alert with their own words when you ask for one, also while you look at the chat.",
+		toolsHidden: "Disabled here: agents here and below can't send alerts of their own.",
+		toolSend: "Send an alert",
+		tooManyMessages: "This session sent too many alerts. Try again in a few minutes.",
 	},
 });

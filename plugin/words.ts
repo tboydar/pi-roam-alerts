@@ -1,7 +1,7 @@
 // What an alert says. It is encrypted on its way, but a lock screen shows it to anyone near.
 
 import { Question } from "@earendil-works/pi-roam/v1";
-import type { Choices, SessionEvent } from "./contract.ts";
+import type { Choices, Message, SessionEvent } from "./contract.ts";
 import type { Payload } from "./service-worker.ts";
 
 /** The alert for `event` of session `session` named `name`, as a person with `choices` gets it. */
@@ -13,6 +13,23 @@ export function alertFor(event: SessionEvent, session: string, name: string, cho
 		body: hidden || event.text === undefined ? what : `${what}: ${event.text}`,
 		path: `/at/w/${encodeURIComponent(session)}`,
 		tag: session,
+	};
+}
+
+/** An agent's own message; `id` keeps it beside the session's other alerts. */
+export function messageFor(
+	{ title, text }: Message,
+	id: string,
+	session: string,
+	name: string,
+	choices: Choices,
+): Payload {
+	const hidden = choices.hideDetails;
+	return {
+		title: hidden ? "Pi" : (title ?? (name === "" ? "Pi" : name)),
+		body: hidden ? "A message from an agent" : text,
+		path: `/at/w/${encodeURIComponent(session)}`,
+		tag: `${session}/${id}`,
 	};
 }
 

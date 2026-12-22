@@ -11,9 +11,11 @@ import {
 	invalid,
 	type PiRoamPrincipal,
 } from "@earendil-works/pi-roam/v1";
+import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
 import { Http, PersonsRemoved, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 import { TestEndpoints } from "./contract.server.ts";
-import { Alerts, AlertsKind, SessionEvents, Watching } from "./contract.ts";
+import { ALERT_SWITCHES, Alerts, AlertsKind, AlertToolsKind, SessionEvents, Watching } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { alertsPlugin } from "./plugin.ts";
 import { validKeys } from "./push/encrypt.ts";
@@ -22,7 +24,10 @@ import { Sender, serveSender } from "./sender.ts";
 import { WORKER_PATH, WORKER_SOURCE } from "./service-worker.ts";
 import { AlertStore, choicesOf, serveStore } from "./store.ts";
 
+const Switches = alertsPlugin.thingValue(AlertToolsKind, "switches", switchesValue(ALERT_SWITCHES));
+
 export default defineFacet((host) => {
+	serveToolSwitches(host, AlertToolsKind, ALERT_SWITCHES, Switches);
 	serveStore(host);
 	serveSender(host);
 	thingServer(host, AlertsKind, { implement: () => ({}) });
@@ -87,6 +92,10 @@ export default defineFacet((host) => {
 					// Admitted for workers only: the session is the worker's own, never an argument.
 					if (principal.kind === "worker") await sender.event({ session: principal.session, event }, ctx);
 					return null;
+				},
+				send: (message, ctx) => {
+					if (principal.kind !== "worker") throw invalid("args", "alerts: a session's worker only");
+					return sender.message({ session: principal.session, message }, ctx);
 				},
 			};
 		},
