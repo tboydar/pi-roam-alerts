@@ -1,0 +1,208 @@
+// Who gets an alert, and sending it. Everything is checked as it is sent: what a person chose, whether they may still
+// read the session, whether they are looking at it now, whether the device is still signed in.
+
+import {
+	type Context,
+	type Ctx,
+	callerKeyOf,
+	epochNow,
+	type FacetHost,
+	invalid,
+	isChordError,
+	method,
+	obj,
+	PersonId,
+	type PiRoamPrincipal,
+	reportError,
+	SessionId,
+	str,
+	until,
+	Workspace,
+	withAbortSignal,
+} from "@earendil-works/pi-roam/v1";
+import { OneThing, RequestOutcomeOf, SessionAccess } from "@earendil-works/pi-roam/v1/server";
+import { Secrets, valueUnavailable, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
+import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
+import { TestEndpoints } from "./contract.server.ts";
+import { AlertsKind, type Choices, PushResult, SECTION, SessionEvent, Watching } from "./contract.ts";
+import { alertsPlugin } from "./plugin.ts";
+import { push } from "./push/post.ts";
+import { newVapidJwk, type VapidKey, vapidKey } from "./push/vapid.ts";
+import type { Payload } from "./service-worker.ts";
+import { AlertStore, choicesOf, type StoredDevice } from "./store.ts";
+import { alertFor, TEST_ALERT } from "./words.ts";
+
+/** An event older than this is no news: a worker that was cut off for long reports late. */
+const NEWS_MS = 10 * 60 * 1000;
+
+/** How long a read of what is there already may take. */
+const READ_MS = 10_000;
+
+const PAGE = 200;
+
+/** Sends alerts; the server's own code only. */
+export const Sender = alertsPlugin.local("sender", {
+	version: 1,
+	params: {},
+	members: {
+		publicKey: method(obj({}), str()),
+		event: method(obj({ session: SessionId, event: SessionEvent })),
+		test: method(obj({ person: PersonId, device: str() }), PushResult),
+	},
+});
+
+export function serveSender(host: FacetHost<PiRoamPrincipal>): void {
+	host.serve(Sender, (_params, self) => {
+		const store = self.get(AlertStore, {});
+		const secrets = self.get(Secrets, {});
+		const signIns = self.get(SignIns, {});
+		const extra = self.registry(TestEndpoints);
+		const watching = host.references(Watching);
+		// Followed, so the list is there when an event comes.
+		self.on(watching, () => {});
+
+		let key: Promise<VapidKey> | undefined;
+		/** The server's key, read from the vault once, made at the first need. A failed try is tried again. */
+		const keyOnce = (ctx: Ctx<PiRoamPrincipal>): Promise<VapidKey> => {
+			key ??= loadKey(ctx).catch((error: unknown) => {
+				key = undefined;
+				throw error;
+			});
+			return key;
+		};
+		const loadKey = async (ctx: Ctx<PiRoamPrincipal>): Promise<VapidKey> => {
+			const kept = await store.key({}, ctx);
+			if (kept !== null) {
+				try {
+					return await withSecret(
+						secrets,
+						{ thing: kept.thing, token: kept.token },
+						(bytes) => vapidKey(new TextDecoder().decode(bytes)),
+						ctx,
+					);
+				} catch (error) {
+					// A vault that fails now may work later; a value it lost (a restore without its key) never comes back.
+					if (!valueUnavailable(error)) throw error;
+				}
+			}
+			const { thing: seeded } = await ctx.get(OneThing, { kind: AlertsKind.name });
+			const thing = await until(seeded, (id) => id !== "", soon(ctx));
+			const jwk = newVapidJwk();
+			const token = await secrets.put({ thing, value: new TextEncoder().encode(jwk) }, ctx);
+			const made = vapidKey(jwk);
+			await store.setKey({ thing, token, publicKey: made.publicKey }, ctx);
+			await secrets.keepOnly({ thing, tokens: [token] }, ctx);
+			return made;
+		};
+
+		const send = async (device: StoredDevice, payload: Payload, ctx: Ctx<PiRoamPrincipal>) => {
+			const result = await push(
+				device,
+				JSON.stringify(payload),
+				payload.tag,
+				await keyOnce(ctx),
+				extra.value,
+				ctx.abortSignal,
+			);
+			if (result.kind === "gone") await store.remove({ person: device.person, device: device.device }, ctx);
+			else await store.tried({ device: device.device, problem: result.kind === "failed" ? result.why : "" }, ctx);
+			return result;
+		};
+
+		/** `devices` still signed in; the others are forgotten: a browser signed out gets nothing more. */
+		const signedIn = async (person: PersonId, devices: readonly StoredDevice[], ctx: Ctx<PiRoamPrincipal>) => {
+			const live = new Set<string>();
+			let after: string | undefined;
+			do {
+				const page = await signIns.rows.ofPersonByLastUse.page({ person }, PAGE, ctx, { after });
+				for (const { signIn } of page.items) live.add(signIn);
+				after = page.next;
+			} while (after !== undefined);
+			const kept: StoredDevice[] = [];
+			for (const device of devices) {
+				if (device.signIn === "" || live.has(device.signIn)) kept.push(device);
+				else await store.remove({ person, device: device.device }, ctx);
+			}
+			return kept;
+		};
+
+		const isWatching = (person: PersonId, session: SessionId): boolean =>
+			watching.value.some(
+				({ params, principal }) =>
+					params.workspace === session && principal?.kind === "person" && principal.person === person,
+			);
+
+		return {
+			publicKey: async (_args, ctx) => (await keyOnce(ctx)).publicKey,
+			event: async ({ session, event }, ctx) => {
+				if (epochNow() - event.at > NEWS_MS) return null;
+				// Told before it is sent: a crash in between loses one alert, never repeats one.
+				if (!(await store.first({ key: `${session}/${event.event}` }, ctx))) return null;
+				const byPerson = new Map<PersonId, StoredDevice[]>();
+				let after: string | undefined;
+				do {
+					const page = await store.devices.all.page({}, PAGE, ctx, { after });
+					for (const device of page.items)
+						byPerson.set(device.person, [...(byPerson.get(device.person) ?? []), device]);
+					after = page.next;
+				} while (after !== undefined);
+				if (byPerson.size === 0) return null;
+				if (event.request !== undefined && !(await isOpen(event.request.id, ctx))) return null;
+				const name = await nameOf(session, ctx);
+				if (name === undefined) return null;
+				await Promise.all(
+					[...byPerson].map(async ([person, devices]) => {
+						try {
+							const choices: Choices = choicesOf((await store.choices.of.page({ person }, 1, ctx)).items);
+							if (!choices[event.kind] || event.request?.to?.includes(person) === false) return;
+							const ticks = await ticksOf(person, session, ctx);
+							// Who can't write in a session can't answer for it either.
+							if (!ticks.includes(event.kind === "needsYou" ? "send" : "read")) return;
+							const live = await signedIn(person, devices, ctx);
+							if (isWatching(person, session)) return;
+							const payload = alertFor(event, session, name, choices);
+							await Promise.all(live.map((device) => send(device, payload, ctx)));
+						} catch (error) {
+							// One person's failure keeps nobody else's alert.
+							reportError("alerts: could not send an alert", error, ctx);
+						}
+					}),
+				);
+				return null;
+			},
+			test: async ({ person, device }, ctx) => {
+				const own = (await store.devices.ofPerson.page({ person }, PAGE, ctx)).items;
+				const found = own.find((row) => row.device === device);
+				if (found === undefined) throw invalid("args", "alerts: no such device");
+				return send(found, { ...TEST_ALERT, path: `/?modal=pi.chrome.me/${SECTION}` }, ctx);
+			},
+		};
+	});
+}
+
+/** `ctx` ending after `READ_MS`. */
+function soon(ctx: Context): Context {
+	return withAbortSignal(AbortSignal.timeout(READ_MS), ctx);
+}
+
+async function isOpen(request: NonNullable<SessionEvent["request"]>["id"], ctx: Ctx<PiRoamPrincipal>) {
+	const { outcome } = await ctx.get(RequestOutcomeOf, { request });
+	return (await until(outcome, () => true, soon(ctx))).kind === "open";
+}
+
+/** What `person` may do with session `session`'s agents now. */
+async function ticksOf(person: PersonId, session: SessionId, ctx: Ctx<PiRoamPrincipal>): Promise<readonly string[]> {
+	const { answer } = await ctx.get(SessionAccess, { session, callerKey: callerKeyOf({ kind: "person", person }) });
+	return (await until(answer, () => true, soon(ctx)))?.ticks ?? [];
+}
+
+/** Session `session`'s name; `undefined` once it is archived or removed. */
+async function nameOf(session: SessionId, ctx: Ctx<PiRoamPrincipal>): Promise<string | undefined> {
+	try {
+		const { info } = await ctx.get(Workspace, { workspace: session });
+		return (await until(info, () => true, soon(ctx))).name;
+	} catch (error) {
+		if (isChordError(error, "forbidden")) return undefined;
+		throw error;
+	}
+}

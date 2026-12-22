@@ -1,0 +1,18 @@
+/* As the settings' own sections: groups of rows, as wide as a medium content column at most. */
+.body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	max-inline-size: var(--semantic-dimension-size-max-width-content-medium);
+	padding-block-start: var(--semantic-dimension-space-padding-medium);
+}
+
+.group {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+}
+
+.on.on {
+	align-self: start;
+}
