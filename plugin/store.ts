@@ -37,6 +37,8 @@ const GIVEN = {
 	p256dh: str(),
 	auth: str(),
 	name: str(),
+	/** The language its page showed last, which its alerts are written in. */
+	language: str(),
 	contact: str(),
 	signIn: str(),
 };
@@ -61,7 +63,7 @@ export const AlertStore = alertsPlugin.local("store", {
 		devices: queries(StoredDevice, { ofPerson: obj({ person: PersonId }), all: obj({}) }),
 		choices: queries(Choices, { of: obj({ person: PersonId }) }),
 		add: method(obj(GIVEN)),
-		seen: method(obj({ person: PersonId, endpoint: str(), signIn: str(), contact: str() })),
+		seen: method(obj({ person: PersonId, endpoint: str(), language: str(), signIn: str(), contact: str() })),
 		remove: method(obj({ person: PersonId, device: str() })),
 		tried: method(obj({ device: str(), problem: str() })),
 		/** Changes the choices given; the others stay. */
@@ -147,14 +149,14 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.put(devices, { ...given, device, addedAt: known?.addedAt ?? epochNow(), problem: "" });
 					return null;
 				}, ctx),
-			seen: ({ person, endpoint, signIn, contact }, ctx) =>
+			seen: ({ person, endpoint, language, signIn, contact }, ctx) =>
 				self.tx(async (tx) => {
 					const own = query(Devices).where((row) => and(eq(row.endpoint, endpoint), eq(row.person, person)));
 					const found: StoredDevice[] = [];
 					for await (const row of tx.rows(devices, own)) found.push(row);
 					for (const row of found)
-						if (row.signIn !== signIn || row.contact !== contact)
-							tx.update(devices, { device: row.device }, { signIn, contact });
+						if (row.signIn !== signIn || row.contact !== contact || row.language !== language)
+							tx.update(devices, { device: row.device }, { language, signIn, contact });
 					return null;
 				}, ctx),
 			remove: ({ person, device }, ctx) =>

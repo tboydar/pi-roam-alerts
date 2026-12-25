@@ -25,6 +25,16 @@ import { alertsPlugin } from "./plugin.ts";
 /** The shortest work whose end is worth an alert: for less, a person stays and watches. */
 export const FINISHED_AFTER_MS = 30_000;
 
+/** The languages an alert is written in: a device gets its page's, or the first where that has no words here. */
+export const ALERT_LANGUAGES = ["en", "zh-Hant"] as const;
+export const AlertLanguage = oneOf(...ALERT_LANGUAGES);
+export type AlertLanguage = Static<typeof AlertLanguage>;
+
+/** `text` as one of them: a page may show a language another plugin added. */
+export function alertLanguage(text: string): AlertLanguage {
+	return ALERT_LANGUAGES.find((one) => one === text) ?? "en";
+}
+
 /** The kinds of alerts, each with its own switch. */
 export const ALERT_KINDS = ["needsYou", "failed", "finished"] as const;
 export const AlertKind = oneOf(...ALERT_KINDS);
@@ -59,6 +69,7 @@ export const NewDevice = obj({
 	p256dh: str({ min: 1, max: 200 }),
 	auth: str({ min: 1, max: 100 }),
 	name: str({ max: 80 }),
+	language: AlertLanguage,
 });
 export type NewDevice = Static<typeof NewDevice>;
 
@@ -82,7 +93,7 @@ export const Alerts = alertsPlugin.remote("mine", {
 		key: method(obj({}), str()),
 		add: method(NewDevice, obj({})),
 		/** Told by a page at its start: the browser with this endpoint is signed in as this (again). */
-		seen: method(obj({ endpoint: str({ min: 1, max: 2000 }) })),
+		seen: method(obj({ endpoint: str({ min: 1, max: 2000 }), language: AlertLanguage })),
 		remove: method(obj({ device: DeviceId })),
 		test: method(obj({ device: DeviceId }), PushResult),
 		choose: method(ChoiceChange),

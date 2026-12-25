@@ -188,7 +188,7 @@ it("sends an agent's own message, also to who looks at the session, ten at most"
 	const eve = await person(t, { name: "Eve" }, context);
 	const other = testBrowser(service, "/eve", "Safari · Mac");
 	await mine(eve, (alerts, ctx) => alerts.add(other.device, ctx));
-	const send = "return await tools.local__alerts__tools__send";
+	const send = "return await tools.tboydar__alerts__tools__send";
 	await as(owner, async (ctx) => {
 		const held = await ctx.get(Watching, { workspace: h.session });
 		await until(held.state, ({ kind }) => kind === "live", within("the hold", ctx));
@@ -208,7 +208,7 @@ it("sends an agent's own message, also to who looks at the session, ten at most"
 		/Chrome · Android/,
 	);
 	h.respond([
-		call(`for (let i = 0; i < 10; i++) await tools.local__alerts__tools__send({ text: "Again " + i });`),
+		call(`for (let i = 0; i < 10; i++) await tools.tboydar__alerts__tools__send({ text: "Again " + i });`),
 		say("Done."),
 	]);
 	await h.ask("More.", context);
@@ -221,6 +221,23 @@ it("sends an agent's own message, also to who looks at the session, ten at most"
 	);
 	assert.equal(service.got.length, 10);
 	assert.equal(other.alerts().length, 0, "not to who may not write here");
+});
+
+it("writes to each device in the language its page showed last", async () => {
+	const tablet = testBrowser(service, "/tablet", "Safari · iPad");
+	await mine(owner, (alerts, ctx) => alerts.add({ ...tablet.device, language: "zh-Hant" }, ctx));
+	await report(finished("one", "The answer"));
+	assert.equal(phone.alerts().at(-1)!.body, "Finished: The answer");
+	assert.equal(tablet.alerts().at(-1)!.body, "已完成：The answer");
+	await report({ kind: "failed", event: "two", at: epochNow(), reason: "no_model" });
+	assert.equal(tablet.alerts().at(-1)!.body, "執行失敗：沒有可用的模型");
+	const row = (await devicesOf(owner)).find(({ name }) => name === tablet.device.name)!;
+	await mine(owner, (alerts, ctx) => alerts.test({ device: row.device }, ctx));
+	assert.equal(tablet.alerts().at(-1)!.body, "這部裝置可以收到通知。");
+
+	await mine(owner, (alerts, ctx) => alerts.seen({ endpoint: tablet.device.endpoint, language: "en" }, ctx));
+	await report(finished("three"));
+	assert.equal(tablet.alerts().at(-1)!.body, "Finished");
 });
 
 it("drops a device its service or its sign-in gave up, and says why one failed", async () => {

@@ -1,16 +1,24 @@
-// What an alert says. It is encrypted on its way, but a lock screen shows it to anyone near.
+// What an alert says, in the language of the device it goes to. It is encrypted on its way, but a lock screen shows it
+// to anyone near.
 
 import { Question } from "@earendil-works/pi-roam/v1";
-import type { Choices, Message, SessionEvent } from "./contract.ts";
+import type { AlertLanguage, Choices, Message, SessionEvent } from "./contract.ts";
 import type { Payload } from "./service-worker.ts";
 
 /** The alert for `event` of session `session` named `name`, as a person with `choices` gets it. */
-export function alertFor(event: SessionEvent, session: string, name: string, choices: Choices): Payload {
-	const what = whatHappened(event);
+export function alertFor(
+	event: SessionEvent,
+	session: string,
+	name: string,
+	choices: Choices,
+	language: AlertLanguage,
+): Payload {
+	const words = WORDS[language];
+	const what = whatHappened(event, words);
 	const hidden = choices.hideDetails;
 	return {
 		title: hidden || name === "" ? "Pi" : name,
-		body: hidden || event.text === undefined ? what : `${what}: ${event.text}`,
+		body: hidden || event.text === undefined ? what : words.about(what, event.text),
 		path: `/at/w/${encodeURIComponent(session)}`,
 		tag: session,
 	};
@@ -23,35 +31,82 @@ export function messageFor(
 	session: string,
 	name: string,
 	choices: Choices,
+	language: AlertLanguage,
 ): Payload {
 	const hidden = choices.hideDetails;
 	return {
 		title: hidden ? "Pi" : (title ?? (name === "" ? "Pi" : name)),
-		body: hidden ? "A message from an agent" : text,
+		body: hidden ? WORDS[language].message : text,
 		path: `/at/w/${encodeURIComponent(session)}`,
 		tag: `${session}/${id}`,
 	};
 }
 
-export const TEST_ALERT = { title: "Pi", body: "Alerts work on this device.", tag: "test" } as const;
+/** The alert a person sends themselves to try a device. */
+export function testAlert(language: AlertLanguage) {
+	return { title: "Pi", body: WORDS[language].test, tag: "test" } as const;
+}
 
-function whatHappened({ kind, reason, request }: SessionEvent): string {
+function whatHappened({ kind, reason, request }: SessionEvent, words: Words): string {
 	switch (kind) {
 		case "finished":
-			return "Finished";
+			return words.finished;
 		case "failed":
-			return FAILURES[reason ?? ""] ?? "Failed";
+			return words.failures[reason ?? ""] ?? words.failed;
 		case "needsYou":
-			if (request?.type === Question.name) return "Has a question";
-			return request?.type.endsWith(".sign-in") === true ? "Needs you to sign in" : "Needs you";
+			if (request?.type === Question.name) return words.question;
+			return request?.type.endsWith(".sign-in") === true ? words.signIn : words.needsYou;
 	}
 }
 
-// Only the code is told, never the failure's own text: that may quote anything.
-const FAILURES: Readonly<Record<string, string>> = {
-	model_error: "Failed: the model didn't answer",
-	no_model: "Failed: no model available",
-	turn_limit: "Stopped at its turn limit",
-	interrupted: "Failed: interrupted too often",
-	restart_limit: "Failed: interrupted too often",
+type Words = {
+	readonly finished: string;
+	readonly failed: string;
+	readonly question: string;
+	readonly signIn: string;
+	readonly needsYou: string;
+	/** An agent's own message whose text is hidden. */
+	readonly message: string;
+	readonly test: string;
+	/** What happened, with the first line of the answer or question. */
+	readonly about: (what: string, line: string) => string;
+	/** By Durable's code. Only the code is told, never the failure's own text: that may quote anything. */
+	readonly failures: Readonly<Record<string, string>>;
+};
+
+const WORDS: Readonly<Record<AlertLanguage, Words>> = {
+	en: {
+		finished: "Finished",
+		failed: "Failed",
+		question: "Has a question",
+		signIn: "Needs you to sign in",
+		needsYou: "Needs you",
+		message: "A message from an agent",
+		test: "Alerts work on this device.",
+		about: (what, line) => `${what}: ${line}`,
+		failures: {
+			model_error: "Failed: the model didn't answer",
+			no_model: "Failed: no model available",
+			turn_limit: "Stopped at its turn limit",
+			interrupted: "Failed: interrupted too often",
+			restart_limit: "Failed: interrupted too often",
+		},
+	},
+	"zh-Hant": {
+		finished: "已完成",
+		failed: "執行失敗",
+		question: "有問題要問您",
+		signIn: "需要您登入",
+		needsYou: "需要您處理",
+		message: "來自 Agent 的訊息",
+		test: "這部裝置可以收到通知。",
+		about: (what, line) => `${what}：${line}`,
+		failures: {
+			model_error: "執行失敗：模型沒有回應",
+			no_model: "執行失敗：沒有可用的模型",
+			turn_limit: "已達回合上限，停止執行",
+			interrupted: "執行失敗：中斷次數過多",
+			restart_limit: "執行失敗：中斷次數過多",
+		},
+	},
 };

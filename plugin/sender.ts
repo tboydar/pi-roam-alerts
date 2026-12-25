@@ -27,6 +27,7 @@ import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { TestEndpoints } from "./contract.server.ts";
 import {
 	AlertsKind,
+	alertLanguage,
 	type Choices,
 	Delivery,
 	Message,
@@ -41,7 +42,7 @@ import { push } from "./push/post.ts";
 import { newVapidJwk, type VapidKey, vapidKey } from "./push/vapid.ts";
 import type { Payload } from "./service-worker.ts";
 import { AlertStore, choicesOf, type StoredDevice } from "./store.ts";
-import { alertFor, messageFor, TEST_ALERT } from "./words.ts";
+import { alertFor, messageFor, testAlert } from "./words.ts";
 
 /** An event older than this is no news: a worker that was cut off for long reports late. */
 const NEWS_MS = 10 * 60 * 1000;
@@ -185,8 +186,11 @@ export function serveSender(host: FacetHost<PiRoamPrincipal>): void {
 							if (!ticks.includes(event.kind === "needsYou" ? "send" : "read")) return;
 							const live = await signedIn(person, devices, ctx);
 							if (isWatching(person, session)) return;
-							const payload = alertFor(event, session, name, choices);
-							await Promise.all(live.map((device) => send(device, payload, ctx)));
+							await Promise.all(
+								live.map((device) =>
+									send(device, alertFor(event, session, name, choices, alertLanguage(device.language)), ctx),
+								),
+							);
 						} catch (error) {
 							// One person's failure keeps nobody else's alert.
 							reportError("alerts: could not send an alert", error, ctx);
@@ -209,11 +213,13 @@ export function serveSender(host: FacetHost<PiRoamPrincipal>): void {
 				for (const [person, theirs] of await everyone(ctx)) {
 					if (!(await ticksOf(person, session, ctx)).includes("send")) continue;
 					const choices = choicesOf((await store.choices.of.page({ person }, 1, ctx)).items);
-					const payload = messageFor(message, uuidv7(), session, name, choices);
+					const id = uuidv7();
 					const live = await signedIn(person, theirs, ctx);
 					devices.push(
 						...(await Promise.all(
 							live.map(async (device) => {
+								const language = alertLanguage(device.language);
+								const payload = messageFor(message, id, session, name, choices, language);
 								const result = await send(device, payload, ctx);
 								const problem =
 									result.kind === "sent"
@@ -238,7 +244,8 @@ export function serveSender(host: FacetHost<PiRoamPrincipal>): void {
 				const own = (await store.devices.ofPerson.page({ person }, PAGE, ctx)).items;
 				const found = own.find((row) => row.device === device);
 				if (found === undefined) throw invalid("args", "alerts: no such device");
-				return send(found, { ...TEST_ALERT, path: `/?modal=pi.chrome.me/${SECTION}` }, ctx);
+				const payload = { ...testAlert(alertLanguage(found.language)), path: `/?modal=pi.chrome.me/${SECTION}` };
+				return send(found, payload, ctx);
 			},
 		};
 	});

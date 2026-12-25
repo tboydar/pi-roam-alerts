@@ -20,7 +20,15 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import styles from "./alerts-section.module.css";
 import { markOf, type Support, subscribe, subscription, support } from "./browser.ts";
-import { ALERT_KINDS, Alerts, type Choices, type DeviceRow, FINISHED_AFTER_MS } from "./contract.ts";
+import {
+	ALERT_KINDS,
+	type AlertLanguage,
+	Alerts,
+	alertLanguage,
+	type Choices,
+	type DeviceRow,
+	FINISHED_AFTER_MS,
+} from "./contract.ts";
 import { messages } from "./messages.ts";
 
 const READ = ["devices", "choices"] as const;
@@ -99,7 +107,7 @@ function ThisBrowser({
 				if (permission === "denied") return;
 				throw invalid("args", "alerts: no permission", { message: messages.message("dismissed") });
 			}
-			const device = await signUp(await key({}, ctx));
+			const device = await signUp(await key({}, ctx), alertLanguage(t("language")));
 			await add(device, ctx);
 			await look();
 		});
@@ -155,9 +163,9 @@ function ThisBrowser({
 }
 
 /** `subscribe`, its failure in words: a browser's own ("AbortError: push service error") says little. */
-async function signUp(key: string) {
+async function signUp(key: string, language: AlertLanguage) {
 	try {
-		return await subscribe(key);
+		return await subscribe(key, language);
 	} catch (error) {
 		throw invalid("args", `alerts: the browser did not subscribe: ${String(error)}`, {
 			message: messages.message("subscribeFailed"),

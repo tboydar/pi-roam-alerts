@@ -1,6 +1,6 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
-	"name": "local.alerts-fake-push",
+	"name": "tboydar.alerts-fake-push",
 	"version": "0.1.0",
 	"title": "Fake push (tests)",
 	"description": "Lets the alerts plugin push to a test's own service on this machine."

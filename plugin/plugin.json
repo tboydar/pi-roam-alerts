@@ -1,6 +1,6 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
-	"name": "local.alerts",
+	"name": "tboydar.alerts",
 	"version": "0.1.0",
 	"title": "Alerts",
 	"description": "Web Push alerts on your phone and desktop when an agent needs you, fails or finishes, also with the page closed.",

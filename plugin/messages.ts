@@ -1,8 +1,11 @@
 // The texts people read.
+import { zhHant } from "./messages-zh-hant.ts";
 import { alertsPlugin } from "./plugin.ts";
 
 export const messages = alertsPlugin.messages({
 	en: {
+		/** Not shown: tells the page which of these catalogs it renders, for the alerts the server writes. */
+		language: "en",
 		title: "Alerts",
 		intro: "Get an alert on this device when an agent needs you, fails or finishes, also with Pi closed.",
 		thisBrowser: "This browser",
@@ -63,4 +66,5 @@ export const messages = alertsPlugin.messages({
 		toolSend: "Send an alert",
 		tooManyMessages: "This session sent too many alerts. Try again in a few minutes.",
 	},
+	"zh-Hant": zhHant,
 });

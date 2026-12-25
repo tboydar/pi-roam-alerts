@@ -40,6 +40,7 @@ export function testBrowser(service: PushService, path: string, name: string) {
 		p256dh: ecdh.getPublicKey("base64url"),
 		auth: auth.toString("base64url"),
 		name,
+		language: "en" as "en" | "zh-Hant",
 	};
 	return {
 		device,

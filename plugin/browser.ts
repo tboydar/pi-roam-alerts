@@ -1,7 +1,7 @@
 // This browser's side of push: whether it can, its subscription, and signing it up. Nothing here asks for permission
 // but `subscribe`, which only a press calls.
 
-import type { NewDevice } from "./contract.ts";
+import type { AlertLanguage, NewDevice } from "./contract.ts";
 import { WORKER_PATH, WORKER_SCOPE } from "./service-worker.ts";
 
 /** Whether this browser can get alerts, and why not. */
@@ -37,8 +37,8 @@ export async function refreshWorker(): Promise<void> {
 	await navigator.serviceWorker.register(WORKER_PATH, { scope: WORKER_SCOPE });
 }
 
-/** Signs this browser up with the server's `key`; permission is granted already. */
-export async function subscribe(key: string): Promise<NewDevice> {
+/** Signs this browser up with the server's `key`, its alerts in `language`; permission is granted already. */
+export async function subscribe(key: string, language: AlertLanguage): Promise<NewDevice> {
 	const registration = await navigator.serviceWorker.register(WORKER_PATH, { scope: WORKER_SCOPE });
 	await active(registration);
 	const before = await registration.pushManager.getSubscription();
@@ -52,7 +52,13 @@ export async function subscribe(key: string): Promise<NewDevice> {
 			? before
 			: await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
 	const { endpoint, keys } = made.toJSON();
-	return { endpoint: endpoint ?? "", p256dh: keys?.p256dh ?? "", auth: keys?.auth ?? "", name: browserName() };
+	return {
+		endpoint: endpoint ?? "",
+		p256dh: keys?.p256dh ?? "",
+		auth: keys?.auth ?? "",
+		name: browserName(),
+		language,
+	};
 }
 
 function active(registration: ServiceWorkerRegistration): Promise<void> {

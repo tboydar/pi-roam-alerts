@@ -179,6 +179,33 @@ for (const [name, viewport, colorScheme] of [
 	});
 }
 
+it(
+	"speaks Traditional Chinese to a browser set to zh-TW, on the page and in the alert",
+	{ skip: BROWSER_SKIP },
+	async () => {
+		const service = await pushService();
+		const device = testBrowser(service, "/zh", "");
+		const page = await openPage({ plugins: [ROOT, FAKE], as: owner, viewport: PHONE, colorScheme: "light" }, context);
+		try {
+			const { browser: b } = page;
+			const userAgent = await b.evaluate<string>("navigator.userAgent");
+			await b.call("Emulation.setUserAgentOverride", { userAgent, acceptLanguage: "zh-TW,zh" });
+			await b.call("Page.addScriptToEvaluateOnNewDocument", { source: standIn(device.device) });
+			await b.open(`${page.origin}${SETTINGS}`);
+			await b.wait(`document.querySelector("[data-alerts-on]")?.innerText.includes("開啟") === true`);
+			await b.evaluate(`document.querySelector("[data-alerts-on]").click()`);
+			await b.wait(`document.querySelector("[data-alerts-device]") !== null`);
+			await b.evaluate(`document.querySelector("[data-alerts-test]").click()`);
+			await b.wait(`document.querySelector("[data-alerts-device]").innerText.includes("已傳送測試通知")`);
+			assert.equal(device.alerts()[0]!.body, "這部裝置可以收到通知。");
+			await b.screenshot(join(SHOTS, "alerts-zh-hant.png"));
+		} finally {
+			await page.close(context);
+			await service.close();
+		}
+	},
+);
+
 /** The page's push manager and permission, kept over page loads as a browser keeps them. */
 function standIn({ endpoint, p256dh, auth }: { endpoint: string; p256dh: string; auth: string }): string {
 	return `(() => {

@@ -1,4 +1,4 @@
-// The agents' tool, behind code mode in `local__alerts__tools`.
+// The agents' tool, behind code mode in `tboydar__alerts__tools`.
 
 import {
 	agentTool,

@@ -1,0 +1,50 @@
+{
+	"name": "pi-roam-alerts",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Web Push alerts for Pi Roam, in English and Traditional Chinese (zh-TW)",
+	"type": "module",
+	"license": "MIT",
+	"author": "tboydar (https://github.com/tboydar)",
+	"contributors": [
+		"Jan Bureš (https://github.com/jan-bures)"
+	],
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/tboydar/pi-roam-alerts.git"
+	},
+	"keywords": [
+		"pi-roam",
+		"pi-roam-plugin",
+		"zh-tw",
+		"zh-hant"
+	],
+	"engines": {
+		"node": ">=26.15.1"
+	},
+	"chord": {
+		"plugins": [
+			"plugin"
+		]
+	},
+	"exports": {
+		"./contract": "./plugin/contract.ts"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-roam": "^1.10.0"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.3.5",
+		"@earendil-works/pi-roam": "1.11.0",
+		"@testing-library/dom": "10.4.2",
+		"@testing-library/user-event": "14.6.14",
+		"@types/node": "22.19.19",
+		"jsdom": "31.0.1",
+		"typescript": "7.1.1-rc"
+	},
+	"scripts": {
+		"format": "biome check --write .",
+		"check": "tsc --noEmit -p . && biome check --error-on-warnings . && pi-roam plugin check .",
+		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"test/*.test.ts\""
+	}
+}

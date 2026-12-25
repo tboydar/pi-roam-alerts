@@ -53,16 +53,16 @@ export default defineFacet((host) => {
 				),
 				choices: self.derive([choices], ([{ rows }]) => choicesOf(rows)),
 				key: (_args, ctx) => sender.publicKey({}, ctx),
-				add: async ({ endpoint, p256dh, auth, name }, ctx) => {
+				add: async ({ endpoint, p256dh, auth, name, language }, ctx) => {
 					if (allowedEndpoint(endpoint, extra.value) === undefined)
 						throw invalid("args", "alerts: not a public https endpoint", {
 							message: messages.message("badDevice"),
 						});
 					if (!validKeys({ p256dh, auth })) throw invalid("args", "alerts: not a subscription's keys");
-					await store.add({ person, endpoint, p256dh, auth, name, ...from(ctx) }, ctx);
+					await store.add({ person, endpoint, p256dh, auth, name, language, ...from(ctx) }, ctx);
 					return {};
 				},
-				seen: ({ endpoint }, ctx) => store.seen({ person, endpoint, ...from(ctx) }, ctx),
+				seen: ({ endpoint, language }, ctx) => store.seen({ person, endpoint, language, ...from(ctx) }, ctx),
 				remove: ({ device }, ctx) => store.remove({ person, device }, ctx),
 				test: ({ device }, ctx) => sender.test({ person, device }, ctx),
 				choose: (change, ctx) => store.choose({ person, change }, ctx),

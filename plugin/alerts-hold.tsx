@@ -2,11 +2,12 @@
 // server this browser is still theirs, and goes where a tapped alert leads.
 
 import { BACKGROUND_CONTEXT, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { navigate, useHeld } from "@earendil-works/pi-roam/v1/web";
+import { navigate, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { useEffect, useSyncExternalStore } from "react";
 import { refreshWorker, subscription } from "./browser.ts";
-import { Alerts, Watching } from "./contract.ts";
+import { Alerts, alertLanguage, Watching } from "./contract.ts";
+import { messages } from "./messages.ts";
 import { OPEN_MESSAGE } from "./service-worker.ts";
 
 const NOTHING = [] as const;
@@ -37,6 +38,8 @@ function isVisible(): boolean {
 }
 
 function useSeen(): void {
+	const { t } = useMessages(messages);
+	const language = alertLanguage(t("language"));
 	const hold = useHeld(Alerts, {}, NOTHING);
 	const seen = hold.kind === "ready" ? hold.held.plain.seen : undefined;
 	useEffect(() => {
@@ -45,10 +48,10 @@ function useSeen(): void {
 			const own = await subscription();
 			if (own === undefined) return;
 			await refreshWorker();
-			await seen({ endpoint: own.endpoint }, BACKGROUND_CONTEXT);
+			await seen({ endpoint: own.endpoint, language }, BACKGROUND_CONTEXT);
 			// Offline, or signed out meanwhile: the next page start tells it.
 		})().catch(() => {});
-	}, [seen]);
+	}, [seen, language]);
 }
 
 function useOpened(): void {
