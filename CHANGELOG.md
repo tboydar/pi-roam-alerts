@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Ready to publish to npm as `pi-roam-alerts` 0.1.0: the package is no longer private and ships only `plugin/`,
+  `README.md`, `CHANGELOG.md` and `LICENSE`. Not published yet; README explains installing from npm once it is, and
+  switching from the GitHub source.
 - Other plugins can send notifications: a server facet registers an `AlertSource` through the exported
   `pi-roam-alerts/contract.server` contract, then sends through `PluginAlerts.send`.
 - Each person gets a switch per notification source under Settings → Alerts ("Notifications from other plugins"),

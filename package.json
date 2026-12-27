@@ -1,7 +1,12 @@
 {
 	"name": "pi-roam-alerts",
 	"version": "0.1.0",
-	"private": true,
+	"files": [
+		"plugin/",
+		"README.md",
+		"CHANGELOG.md",
+		"LICENSE"
+	],
 	"description": "Web Push alerts for Pi Roam, in English and Traditional Chinese (zh-TW)",
 	"type": "module",
 	"license": "MIT",

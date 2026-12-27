@@ -57,7 +57,7 @@ messages** switches this off.
 ## For other plugins
 
 `pi-roam-alerts/contract.server` exports `AlertSources` and `PluginAlerts`; `pi-roam-alerts/contract` has the shared
-types. The plugin is not on npm yet, so depend on it through git for now.
+types. The package is prepared for npm but not published yet, so depend on it through git for now.
 
 A server facet registers a source with `self.contribute(AlertSources, { id, name: { en, "zh-Hant" } })`: the id is
 unique across all plugins, each name is 1 to 80 characters, and a facet contributes to `AlertSources` once. A repeated
