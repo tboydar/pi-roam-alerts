@@ -16,11 +16,28 @@
 
 ## 安裝
 
-需要 Pi Roam 1.10 以上。先啟動 Pi，再執行：
+需要 Pi Roam 1.10 以上。先啟動 Pi，再選擇一種安裝方式。
+
+**從 GitHub 安裝（目前可用）：**
 
 ```sh
 pi-roam plugin install git:github.com/tboydar/pi-roam-alerts
 ```
+
+**從 npm 安裝（套件發佈到 npm 後才可用；目前尚未發佈）：**
+
+```sh
+pi-roam plugin install npm:pi-roam-alerts
+```
+
+如果原本是從 GitHub 安裝，要改用 npm 來源，請先移除舊來源，再安裝 npm 版本：
+
+```sh
+pi-roam plugin remove git:github.com/tboydar/pi-roam-alerts
+pi-roam plugin install npm:pi-roam-alerts
+```
+
+兩種來源的外掛識別名稱都是 `tboydar.alerts`，已儲存的裝置和設定會保留。
 
 接著在 Pi 開啟「您的設定」→「通知」→「開啟」。每個瀏覽器都要各自開啟一次。
 
@@ -28,7 +45,7 @@ pi-roam plugin install git:github.com/tboydar/pi-roam-alerts
 - iPhone 和 iPad 要先將 Pi 加入主畫面。
 - 如果已安裝原版 `local.alerts`，請先停用，否則同一件事會通知兩次。兩者的裝置和設定各自獨立。
 
-移除：`pi-roam plugin remove git:github.com/tboydar/pi-roam-alerts`。已儲存的資料會保留。
+移除指令：`pi-roam plugin remove git:github.com/tboydar/pi-roam-alerts`（GitHub 來源）或 `pi-roam plugin remove npm:pi-roam-alerts`（npm 來源）。已儲存的資料會保留。
 
 ## 對外接口
 
@@ -80,7 +97,7 @@ pi-roam plugin install git:github.com/tboydar/pi-roam-alerts
 
 ### 4. 給其他外掛程式
 
-其他外掛程式可以透過 `pi-roam-alerts/contract.server` 註冊自己的通知來源，並代為發送通知。`pi-roam-alerts/contract` 則匯出頁面與伺服器共用的型別。外掛目前尚未發佈到 npm；其他外掛程式可先用 git 相依安裝。
+其他外掛程式可以透過 `pi-roam-alerts/contract.server` 註冊自己的通知來源，並代為發送通知。`pi-roam-alerts/contract` 則匯出頁面與伺服器共用的型別。套件已準備好發佈到 npm，但目前尚未發佈；其他外掛程式可先用 git 相依安裝。
 
 **註冊來源。** 在伺服器端 facet 貢獻一個 `AlertSource`：
 
