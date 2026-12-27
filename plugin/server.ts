@@ -14,7 +14,7 @@ import {
 import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
 import { Http, PersonsRemoved, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
-import { TestEndpoints } from "./contract.server.ts";
+import { AlertSources, TestEndpoints } from "./contract.server.ts";
 import { ALERT_SWITCHES, Alerts, AlertsKind, AlertToolsKind, SessionEvents, Watching } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { alertsPlugin } from "./plugin.ts";
@@ -39,8 +39,10 @@ export default defineFacet((host) => {
 			const store = self.get(AlertStore, {});
 			const sender = self.get(Sender, {});
 			const extra = self.registry(TestEndpoints);
+			const registered = self.registry(AlertSources);
 			const devices = self.liveQuery(store.devices.ofPerson, { person }, { first: 100 });
 			const choices = self.liveQuery(store.choices.of, { person }, { first: 1 });
+			const sourceChoices = self.liveQuery(store.sources.ofPerson, { person }, { first: 100 });
 			return {
 				devices: self.derive([devices], ([{ rows }]) =>
 					rows.map(({ device, name, endpoint, addedAt, problem }) => ({
@@ -52,6 +54,15 @@ export default defineFacet((host) => {
 					})),
 				),
 				choices: self.derive([choices], ([{ rows }]) => choicesOf(rows)),
+				sources: self.derive([sourceChoices, registered], ([{ rows }, byId]) =>
+					[...byId.values()]
+						.sort((a, b) => a.id.localeCompare(b.id))
+						.map((source) => ({
+							id: source.id,
+							name: source.name,
+							on: rows.find((row) => row.source === source.id)?.on ?? true,
+						})),
+				),
 				key: (_args, ctx) => sender.publicKey({}, ctx),
 				add: async ({ endpoint, p256dh, auth, name, language }, ctx) => {
 					if (allowedEndpoint(endpoint, extra.value) === undefined)
@@ -66,6 +77,13 @@ export default defineFacet((host) => {
 				remove: ({ device }, ctx) => store.remove({ person, device }, ctx),
 				test: ({ device }, ctx) => sender.test({ person, device }, ctx),
 				choose: (change, ctx) => store.choose({ person, change }, ctx),
+				chooseSource: ({ source, on }, ctx) => {
+					if (!registered.value.has(source))
+						throw invalid("args", "alerts: no such notification source", {
+							message: messages.message("badSource"),
+						});
+					return store.chooseSource({ person, source, on }, ctx);
+				},
 			};
 		},
 		{

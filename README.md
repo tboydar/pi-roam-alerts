@@ -80,7 +80,56 @@ pi-roam plugin install git:github.com/tboydar/pi-roam-alerts
 
 ### 4. 給其他外掛程式
 
-`contract.ts` 匯出頁面使用的型別與介面，但目前**沒有**讓其他外掛程式代為發送通知的穩定介面。這項需求列在 [Issues](https://github.com/tboydar/pi-roam-alerts/issues)。
+其他外掛程式可以透過 `pi-roam-alerts/contract.server` 註冊自己的通知來源，並代為發送通知。`pi-roam-alerts/contract` 則匯出頁面與伺服器共用的型別。外掛目前尚未發佈到 npm；其他外掛程式可先用 git 相依安裝。
+
+**註冊來源。** 在伺服器端 facet 貢獻一個 `AlertSource`：
+
+```ts
+import { defineFacet } from "@earendil-works/pi-roam/v1";
+import { AlertSources } from "pi-roam-alerts/contract.server";
+
+export default defineFacet((_host, self) => {
+	self.contribute(AlertSources, { id: "my.plugin", name: { en: "My plugin", "zh-Hant": "我的外掛程式" } });
+});
+```
+
+- `id` 是全域唯一的字串（1 到 64 字元），`name` 的英文與正體中文各 1 到 80 字元；裝置收到通知時會用該裝置的介面語言顯示來源名稱。
+- 同一個 id 只有第一個註冊有效；重複的 id 會被略過。無效的來源也會被略過，兩者都不會出現在設定頁。
+- 同一個 facet 對 `AlertSources` 只能貢獻一次。
+
+**發送通知。** 在伺服器端以 `ctx.get(PluginAlerts, {})` 取得介面，呼叫 `send(alert, ctx)`：
+
+```ts
+const alerts = await ctx.get(PluginAlerts, {});
+const delivery = await alerts.send(
+	{ source: "my.plugin", person: personId, title: "建置完成", text: "建置通過了。", path: "/sessions/abc" },
+	ctx,
+);
+```
+
+| 欄位 | 說明 |
+| --- | --- |
+| `source` | 已註冊的來源 id，必填 |
+| `person` | 收件人的 `PersonId`，必填；呼叫端負責只挑選有權看到通知內容的人 |
+| `title` | 標題，1 到 80 字元，選填；省略時使用來源在裝置語言的名稱 |
+| `text` | 內容，1 到 300 字元，必填 |
+| `path` | 點擊通知後開啟的位置，必填；必須是本站的絕對路徑（`/` 開頭，非 `//`，不能有反斜線或控制字元） |
+
+- 收件人開啟「隱藏詳細內容」時，通知改為標題「Pi」與本地化的一般提示文字，不顯示 `title` 與 `text`。
+- 每次有效呼叫只送給 `person` 本人已開啟通知、且仍登入的裝置；每部裝置用自己的語言。
+
+回傳值：
+
+```json
+{ "kind": "attempted", "devices": [{ "name": "Chrome · Android", "problem": "" }], "note": "…" }
+```
+
+- `{ "kind": "disabled" }`：收件人關閉了這個來源的通知。不傳送，也不計入額度。
+- `{ "kind": "attempted", "devices": [...], "note": "…" }`：已嘗試傳送。`problem` 為空字串代表推播服務已收下，不代表您已看到；裝置已失效會被移除並記在 `problem`；沒有可通知的裝置時 `devices` 為空，`note` 會說明。
+
+**每個人的開關。** 收件人會在「您的設定」→「通知」最下方看到「其他外掛程式的通知」，每個來源各有一個開關，預設開啟。關閉後，該來源的通知就不會傳到這個人的任何裝置。選擇會保留到下次啟動；來源暫時移除再回來時，先前的選擇仍在；刪除帳號時會一併清除。
+
+**限制。** 每個來源每 10 分鐘最多送 10 則，同名額度由所有收件人共用；輸入無效、來源被這個人關閉的呼叫不計入，但有效呼叫即使收件人沒有任何裝置也算一則。重新啟動 Pi 後額度重新計算。Agent 工具（見上一節）與外掛程式來源使用不同的額度，互不影響。
 
 ### 5. 資料存在哪裡
 

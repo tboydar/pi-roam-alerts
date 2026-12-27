@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "tboydar.alerts-fake-source-alpha",
+	"version": "0.1.0",
+	"title": "Fake notification source, Alpha (tests)",
+	"description": "Registers one notification source through the alerts plugin's public server contract."
+}

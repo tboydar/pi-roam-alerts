@@ -26,7 +26,7 @@ import {
 	union,
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
-import { ChoiceChange, Choices, DEVICES_MAX, FIRST_CHOICES } from "./contract.ts";
+import { ChoiceChange, Choices, DEVICES_MAX, FIRST_CHOICES, SourceSetting } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { alertsPlugin } from "./plugin.ts";
 
@@ -62,12 +62,15 @@ export const AlertStore = alertsPlugin.local("store", {
 	members: {
 		devices: queries(StoredDevice, { ofPerson: obj({ person: PersonId }), all: obj({}) }),
 		choices: queries(Choices, { of: obj({ person: PersonId }) }),
+		/** A person's switches for other plugins' notification sources; a source without a row is on. */
+		sources: queries(SourceSetting, { ofPerson: obj({ person: PersonId }) }),
 		add: method(obj(GIVEN)),
 		seen: method(obj({ person: PersonId, endpoint: str(), language: str(), signIn: str(), contact: str() })),
 		remove: method(obj({ person: PersonId, device: str() })),
 		tried: method(obj({ device: str(), problem: str() })),
 		/** Changes the choices given; the others stay. */
 		choose: method(obj({ person: PersonId, change: ChoiceChange })),
+		chooseSource: method(obj({ person: PersonId, source: str(), on: bool() })),
 		forget: method(obj({ persons: arr(PersonId) })),
 		/** Whether event `key` is told for the first time. */
 		first: method(obj({ key: str() }), bool()),
@@ -88,6 +91,12 @@ const ChoiceRows = alertsPlugin.table("choices", {
 	version: 1,
 	columns: { person: PersonId, needsYou: int(), failed: int(), finished: int(), hideDetails: int() },
 	key: ["person"],
+});
+
+const SourceRows = alertsPlugin.table("source-choices", {
+	version: 1,
+	columns: { person: PersonId, source: str(), on: int() },
+	key: ["person", "source"],
 });
 
 const Told = alertsPlugin.table("told", {
@@ -112,6 +121,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		const choices = self.table(ChoiceRows);
 		const told = self.table(Told);
 		const keys = self.table(Keys);
+		const sourceRows = self.table(SourceRows);
 		return {
 			devices: self.queries(
 				devices,
@@ -131,6 +141,19 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					map: choicesIn,
 				},
 				{ of: ({ person }: { person: PersonId }) => query(ChoiceRows).where((row) => eq(row.person, person)) },
+			),
+			sources: self.queries(
+				sourceRows,
+				{
+					reads: ["source", "on"],
+					map: (row): SourceSetting => ({ source: row.source, on: row.on === 1 }),
+				},
+				{
+					ofPerson: ({ person }: { person: PersonId }) =>
+						query(SourceRows)
+							.where((row) => eq(row.person, person))
+							.orderBy((row) => row.source, "asc"),
+				},
 			),
 			add: (given, ctx) =>
 				self.tx(async (tx) => {
@@ -184,10 +207,16 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					});
 					return null;
 				}, ctx),
+			chooseSource: ({ person, source, on }, ctx) =>
+				self.tx(async (tx) => {
+					tx.put(sourceRows, { person, source, on: Number(on) });
+					return null;
+				}, ctx),
 			forget: ({ persons }, ctx) =>
 				self.tx(async (tx) => {
 					tx.deleteWhere(devices, (row) => inArray(row.person, persons));
 					tx.deleteWhere(choices, (row) => inArray(row.person, persons));
+					tx.deleteWhere(sourceRows, (row) => inArray(row.person, persons));
 					return null;
 				}, ctx),
 			first: ({ key }, ctx) =>

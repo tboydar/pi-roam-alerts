@@ -28,10 +28,11 @@ import {
 	type Choices,
 	type DeviceRow,
 	FINISHED_AFTER_MS,
+	type SourceView,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
 
-const READ = ["devices", "choices"] as const;
+const READ = ["devices", "choices", "sources"] as const;
 type HeldAlerts = Held<typeof Alerts, typeof READ>;
 
 /** This browser: its subscription's mark (`undefined`: it has none), or not looked at yet. */
@@ -64,7 +65,7 @@ function Loaded({ mine }: { readonly mine: HeldAlerts }) {
 		window.addEventListener("focus", again);
 		return () => window.removeEventListener("focus", again);
 	}, [look]);
-	const { devices, choices } = mine.data;
+	const { devices, choices, sources } = mine.data;
 	const mark = here.kind === "known" ? here.mark : undefined;
 	const own = devices.find((row) => row.mark === mark);
 	return (
@@ -72,6 +73,7 @@ function Loaded({ mine }: { readonly mine: HeldAlerts }) {
 			<ThisBrowser here={here} look={look} mine={mine} own={own} />
 			<Devices devices={devices} look={look} mine={mine} own={own} />
 			<Which choices={choices} mine={mine} />
+			{sources.length === 0 ? null : <Sources sources={sources} mine={mine} />}
 		</>
 	);
 }
@@ -329,5 +331,33 @@ function Which({ choices, mine }: { readonly choices: Choices; readonly mine: He
 				<ErrorLine text={action.error} />
 			</section>
 		</>
+	);
+}
+
+/** Other plugins that send notifications: a switch for each, on until this person turns it off. */
+function Sources({ sources, mine }: { readonly sources: readonly SourceView[]; readonly mine: HeldAlerts }) {
+	const { t } = useMessages(messages);
+	const action = useAction(mine);
+	const language = alertLanguage(t("language"));
+	const choose = (source: string, on: boolean) =>
+		void action.overlap((ctx) => mine.plain.chooseSource({ source, on }, ctx));
+	return (
+		<section className={styles.group}>
+			<RowHeading>{t("sources")}</RowHeading>
+			<RowList>
+				{sources.map((source) => (
+					<SwitchRow
+						checked={source.on}
+						data={{ "data-alerts-source": source.id }}
+						description={t("sourceWhat")}
+						key={source.id}
+						label={source.name[language]}
+						onChange={(on) => choose(source.id, on)}
+					/>
+				))}
+			</RowList>
+			<RowNote>{t("sourcesNote")}</RowNote>
+			<ErrorLine text={action.error} />
+		</section>
 	);
 }

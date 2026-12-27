@@ -2,7 +2,7 @@
 // to anyone near.
 
 import { Question } from "@earendil-works/pi-roam/v1";
-import type { AlertLanguage, Choices, Message, SessionEvent } from "./contract.ts";
+import type { AlertLanguage, AlertSource, Choices, Message, PluginAlert, SessionEvent } from "./contract.ts";
 import type { Payload } from "./service-worker.ts";
 
 /** The alert for `event` of session `session` named `name`, as a person with `choices` gets it. */
@@ -47,6 +47,22 @@ export function testAlert(language: AlertLanguage) {
 	return { title: "Pi", body: WORDS[language].test, tag: "test" } as const;
 }
 
+/** Another plugin's notification from `source`, as a device in `language` gets it; `tag` keeps it apart from others. */
+export function pluginFor(
+	alert: PluginAlert,
+	source: AlertSource,
+	language: AlertLanguage,
+	hideDetails: boolean,
+	tag: string,
+): Payload {
+	return {
+		title: hideDetails ? "Pi" : (alert.title ?? source.name[language]),
+		body: hideDetails ? WORDS[language].plugin : alert.text,
+		path: alert.path,
+		tag,
+	};
+}
+
 function whatHappened({ kind, reason, request }: SessionEvent, words: Words): string {
 	switch (kind) {
 		case "finished":
@@ -67,6 +83,8 @@ type Words = {
 	readonly needsYou: string;
 	/** An agent's own message whose text is hidden. */
 	readonly message: string;
+	/** Another plugin's notification whose text is hidden. */
+	readonly plugin: string;
 	readonly test: string;
 	/** What happened, with the first line of the answer or question. */
 	readonly about: (what: string, line: string) => string;
@@ -82,6 +100,7 @@ const WORDS: Readonly<Record<AlertLanguage, Words>> = {
 		signIn: "Needs you to sign in",
 		needsYou: "Needs you",
 		message: "A message from an agent",
+		plugin: "A plugin sent you a notification.",
 		test: "Alerts work on this device.",
 		about: (what, line) => `${what}: ${line}`,
 		failures: {
@@ -99,6 +118,7 @@ const WORDS: Readonly<Record<AlertLanguage, Words>> = {
 		signIn: "需要您登入",
 		needsYou: "需要您處理",
 		message: "來自 Agent 的訊息",
+		plugin: "外掛程式傳送了通知給您。",
 		test: "這部裝置可以收到通知。",
 		about: (what, line) => `${what}：${line}`,
 		failures: {
