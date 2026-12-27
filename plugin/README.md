@@ -54,6 +54,36 @@ messages** switches this off.
 `tboydar__alerts__tools__send({ text, title? })` (`text` up to 300 characters, `title` up to 80) answers
 `{ devices: [{ name, problem }], note }`: an empty `problem` means the push service took it.
 
+## For other plugins
+
+`pi-roam-alerts/contract.server` exports `AlertSources` and `PluginAlerts`; `pi-roam-alerts/contract` has the shared
+types. The plugin is not on npm yet, so depend on it through git for now.
+
+A server facet registers a source with `self.contribute(AlertSources, { id, name: { en, "zh-Hant" } })`: the id is
+unique across all plugins, each name is 1 to 80 characters, and a facet contributes to `AlertSources` once. A repeated
+or invalid entry is skipped and reported, and does not show up in the settings page.
+
+From server code, `const alerts = await ctx.get(PluginAlerts, {});` sends with
+`alerts.send({ source, person, title?, text, path }, ctx)`:
+
+- `source`: a registered source id.
+- `person`: the one person to notify; the caller decides who may see the content.
+- `title`: up to 80 characters; without one the source's name in the device's language is the title.
+- `text`: up to 300 characters.
+- `path`: a path on this site (`/` first, not `//`, no backslash or control characters).
+
+The person's "Hide details" choice replaces title and text with "Pi" and a localized generic line. Only the person's
+signed-in devices with alerts on get it, each in its own language. The answer is `{ kind: "disabled" }` when the person
+turned this source off (nothing sent or counted), or `{ kind: "attempted", devices: [{ name, problem }], note }`: an
+empty `problem` means the push service took it, a gone or signed-out device is removed and reported, and no devices
+gives an empty list with a note.
+
+Each person has a switch per source under "Notifications from other plugins" at the end of Settings → Alerts, on by
+default. The choice is kept across restarts, survives a source being removed and added again, and goes with a deleted
+account. Each source may send ten notifications in ten minutes across all people; invalid or disabled calls do not
+count, a valid call with no devices does, and a restart starts a fresh allowance. The agent tool has its own allowance,
+apart from these.
+
 ## Origin
 
 Split from [jan-bures/pi-roam-plugins](https://github.com/jan-bures/pi-roam-plugins) (`alerts`, at commit `b8b2aee`),

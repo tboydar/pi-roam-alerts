@@ -28,7 +28,8 @@
 		]
 	},
 	"exports": {
-		"./contract": "./plugin/contract.ts"
+		"./contract": "./plugin/contract.ts",
+		"./contract.server": "./plugin/contract.server.ts"
 	},
 	"peerDependencies": {
 		"@earendil-works/pi-roam": "^1.10.0"

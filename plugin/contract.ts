@@ -81,13 +81,48 @@ export const PushResult = union([
 ]);
 export type PushResult = Static<typeof PushResult>;
 
+/** A source's name in every language alerts are written in. */
+export const AlertSourceName = obj({ en: str({ min: 1, max: 80 }), "zh-Hant": str({ min: 1, max: 80 }) });
+export type AlertSourceName = Static<typeof AlertSourceName>;
+
+/** A plugin that sends notifications, as it registers itself in `AlertSources`. */
+export const AlertSource = obj({ id: str({ min: 1, max: 64 }), name: AlertSourceName });
+export type AlertSource = Static<typeof AlertSource>;
+
+/** A person's switch for one source of another plugin's notifications. */
+export const SourceSetting = obj({ source: str(), on: bool() });
+export type SourceSetting = Static<typeof SourceSetting>;
+
+/** A registered source as a person sees it: its localized name and whether they get its notifications. */
+export const SourceView = obj({ id: str(), name: AlertSourceName, on: bool() });
+export type SourceView = Static<typeof SourceView>;
+
+/** What another plugin's server sends: to one person, from one of its registered sources, opening `path` on this site. */
+export const PluginAlert = obj({
+	source: str({ min: 1, max: 64 }),
+	person: PersonId,
+	/** Left out: the source's own name in the device's language. */
+	title: opt(str({ min: 1, max: 80 })),
+	text: str({ min: 1, max: 300 }),
+	/** A path on this site, such as `/at/w/…` or `/?modal=…`. */
+	path: str({ min: 1, max: 2048 }),
+});
+export type PluginAlert = Static<typeof PluginAlert>;
+
+/** What came of it: `disabled` (nothing sent, not counted), or what each of the person's devices' push services took. */
+export const PluginDelivery = union([
+	obj({ kind: lit("disabled") }),
+	obj({ kind: lit("attempted"), devices: arr(obj({ name: str(), problem: str() })), note: str() }),
+]);
+export type PluginDelivery = Static<typeof PluginDelivery>;
+
 /** The signed-in person's own alerts: whose they are comes from the sign-in alone. */
 export const Alerts = alertsPlugin.remote("mine", {
 	version: 1,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId }),
-	state: { devices: arr(DeviceRow), choices: Choices },
+	state: { devices: arr(DeviceRow), choices: Choices, sources: arr(SourceView) },
 	methods: {
 		/** The server's public key, which a browser subscribes with. */
 		key: method(obj({}), str()),
@@ -97,6 +132,8 @@ export const Alerts = alertsPlugin.remote("mine", {
 		remove: method(obj({ device: DeviceId })),
 		test: method(obj({ device: DeviceId }), PushResult),
 		choose: method(ChoiceChange),
+		/** Turns one registered source of another plugin's notifications on or off for this person. */
+		chooseSource: method(obj({ source: str(), on: bool() })),
 	},
 });
 

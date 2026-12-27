@@ -27,6 +27,7 @@ export const messages = alertsPlugin.messages({
 		subscribeFailed: "This browser couldn't sign up for alerts. Check your connection and try again.",
 		saveFailed: "Couldn't save this. Try again.",
 		badDevice: "This browser's push service has an address Pi doesn't send to.",
+		badSource: "That notification source isn't available right now.",
 		tooMany: "You have alerts on too many devices. Remove one first.",
 		devices: "Your devices",
 		noDevices: "No device gets alerts yet.",
@@ -56,6 +57,10 @@ export const messages = alertsPlugin.messages({
 		content: "What alerts show",
 		hideDetails: "Hide details",
 		hideDetailsWhat: "Leaves out the session's name and the first line of the answer or question.",
+		sources: "Notifications from other plugins",
+		sourcesNote:
+			"Each plugin you installed that sends notifications is listed here. Turning one off stops its notifications on all your devices.",
+		sourceWhat: "Send notifications from this plugin.",
 		thingNote: "Everyone turns alerts on for their own devices, in their own settings.",
 		openMine: "Your alerts",
 		tickView: "View",

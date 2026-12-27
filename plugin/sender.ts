@@ -2,17 +2,22 @@
 // read the session, whether they are looking at it now, whether the device is still signed in.
 
 import {
+	type ComposeContext,
 	type Context,
 	type Ctx,
 	callerKeyOf,
+	checkValue,
 	epochNow,
 	type FacetHost,
 	invalid,
 	isChordError,
+	keyedEntries,
 	method,
 	obj,
 	PersonId,
 	type PiRoamPrincipal,
+	type RegistryEntry,
+	type RegistryTable,
 	reportError,
 	SessionId,
 	str,
@@ -24,13 +29,17 @@ import {
 import { OneThing, RequestOutcomeOf, SessionAccess } from "@earendil-works/pi-roam/v1/server";
 import { Secrets, valueUnavailable, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
-import { TestEndpoints } from "./contract.server.ts";
+import { AlertSources, PluginAlerts, TestEndpoints } from "./contract.server.ts";
 import {
+	ALERT_LANGUAGES,
+	AlertSource,
 	AlertsKind,
 	alertLanguage,
 	type Choices,
 	Delivery,
 	Message,
+	PluginAlert,
+	PluginDelivery,
 	PushResult,
 	SECTION,
 	SessionEvent,
@@ -38,11 +47,12 @@ import {
 } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { alertsPlugin } from "./plugin.ts";
+import { PAYLOAD_MAX } from "./push/encrypt.ts";
 import { push } from "./push/post.ts";
 import { newVapidJwk, type VapidKey, vapidKey } from "./push/vapid.ts";
 import type { Payload } from "./service-worker.ts";
 import { AlertStore, choicesOf, type StoredDevice } from "./store.ts";
-import { alertFor, messageFor, testAlert } from "./words.ts";
+import { alertFor, messageFor, pluginFor, testAlert } from "./words.ts";
 
 /** An event older than this is no news: a worker that was cut off for long reports late. */
 const NEWS_MS = 10 * 60 * 1000;
@@ -65,15 +75,18 @@ export const Sender = alertsPlugin.local("sender", {
 		event: method(obj({ session: SessionId, event: SessionEvent })),
 		message: method(obj({ session: SessionId, message: Message }), Delivery),
 		test: method(obj({ person: PersonId, device: str() }), PushResult),
+		notice: method(PluginAlert, PluginDelivery),
 	},
 });
 
 export function serveSender(host: FacetHost<PiRoamPrincipal>): void {
+	host.serve(AlertSources, { compose: composeSources });
 	host.serve(Sender, (_params, self) => {
 		const store = self.get(AlertStore, {});
 		const secrets = self.get(Secrets, {});
 		const signIns = self.get(SignIns, {});
 		const extra = self.registry(TestEndpoints);
+		const sources = self.registry(AlertSources);
 		const watching = host.references(Watching);
 		// Followed, so the list is there when an event comes.
 		self.on(watching, () => {});
@@ -158,6 +171,9 @@ export function serveSender(host: FacetHost<PiRoamPrincipal>): void {
 
 		/** When each session's agents last sent messages. */
 		const sent = new Map<SessionId, number[]>();
+
+		/** When each source of another plugin last sent a notification; like `sent`, kept in memory only. */
+		const notified = new Map<string, number[]>();
 
 		const isWatching = (person: PersonId, session: SessionId): boolean =>
 			watching.value.some(
@@ -247,8 +263,82 @@ export function serveSender(host: FacetHost<PiRoamPrincipal>): void {
 				const payload = { ...testAlert(alertLanguage(found.language)), path: `/?modal=pi.chrome.me/${SECTION}` };
 				return send(found, payload, ctx);
 			},
+			notice: async (alert, ctx): Promise<PluginDelivery> => {
+				const problem = checkValue(PluginAlert, alert);
+				if (problem !== undefined) throw invalid("args", `alerts: not a notification: ${problem}`);
+				const source = sources.value.get(alert.source);
+				if (source === undefined) throw invalid("args", `alerts: no source "${alert.source}" is registered`);
+				if (!localPath(alert.path)) throw invalid("args", "alerts: the path must be a path on this site");
+				const tag = `${source.id}/${uuidv7()}`;
+				// Every form a device might get has to fit the push service's record, whatever its language or choices now.
+				for (const language of ALERT_LANGUAGES)
+					for (const hideDetails of [false, true])
+						if (
+							Buffer.byteLength(JSON.stringify(pluginFor(alert, source, language, hideDetails, tag)), "utf8") >
+							PAYLOAD_MAX
+						)
+							throw invalid("args", "alerts: the notification is too large to push");
+				const choices = choicesOf((await store.choices.of.page({ person: alert.person }, 1, ctx)).items);
+				const setting = (await store.sources.ofPerson.page({ person: alert.person }, PAGE, ctx)).items.find(
+					(row) => row.source === source.id,
+				);
+				if (setting?.on === false) return { kind: "disabled" };
+				const now = epochNow();
+				const lately = (notified.get(source.id) ?? []).filter((at) => now - at < MESSAGES_MS);
+				if (lately.length >= MESSAGES_MAX)
+					throw invalid("args", "alerts: too many notifications from this source; try again in a few minutes");
+				notified.set(source.id, [...lately, now]);
+				const own = (await store.devices.ofPerson.page({ person: alert.person }, PAGE, ctx)).items;
+				const live = await signedIn(alert.person, own, ctx);
+				const devices = await Promise.all(
+					live.map(async (device) => {
+						const payload = pluginFor(alert, source, alertLanguage(device.language), choices.hideDetails, tag);
+						const result = await send(device, payload, ctx);
+						const trouble =
+							result.kind === "sent" ? "" : result.kind === "gone" ? "no longer signed up, removed" : result.why;
+						return { name: device.name, problem: trouble };
+					}),
+				);
+				return {
+					kind: "attempted",
+					devices,
+					note:
+						devices.length === 0
+							? "This person has no device that gets alerts."
+							: "Taken by the devices' push services where `problem` is empty; whether it was shown can't be seen from here.",
+				};
+			},
 		};
 	});
+	host.serve(PluginAlerts, (_params, self) => {
+		const sender = self.get(Sender, {});
+		return { send: (alert, ctx) => sender.notice(alert, ctx) };
+	});
+}
+
+/** The sources other plugins registered, by id: invalid ones and later duplicates are left out and reported. */
+function composeSources(table: RegistryTable<AlertSource>, context: ComposeContext): ReadonlyMap<string, AlertSource> {
+	const valid: RegistryEntry<AlertSource>[] = [];
+	for (const entry of table) {
+		const problem = checkValue(AlertSource, entry.value);
+		if (problem === undefined) valid.push(entry);
+		else
+			context.report({ message: `alerts: a notification source is not valid: ${problem}`, plugins: [entry.plugin] });
+	}
+	const items = keyedEntries(valid, (source) => ({ [source.id]: source }), context.report);
+	return new Map([...items].map(([id, item]) => [id, item.value]));
+}
+
+/** Whether `path` stays on this site: absolute from the root, never protocol-relative, no backslash or control character. */
+export function localPath(path: string): boolean {
+	if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) return false;
+	// biome-ignore lint/suspicious/noControlCharactersInRegex: a control character in a link is refused, not matched on purpose.
+	if (/[\u0000-\u001f\u007f]/.test(path)) return false;
+	try {
+		return new URL(path, "https://pi.invalid").origin === "https://pi.invalid";
+	} catch {
+		return false;
+	}
 }
 
 /** `ctx` ending after `READ_MS`. */
